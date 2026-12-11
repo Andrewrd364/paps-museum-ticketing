@@ -1,0 +1,15 @@
+{
+  "name": "museum-ticketing-lab3",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lab 3: ticket purchase use case with clean architecture",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/demo.js",
+    "test": "npm run build && node --test dist/tests/domain.test.js dist/tests/order-flow.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
