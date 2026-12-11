@@ -5,6 +5,7 @@
 | **Студент** | Лисков Андрей Романович |
 | **Группа** | 4-й курс, индивидуальный учебный план |
 | **Вариант** | 40 — Музей: продажа билетов, экскурсии и события |
+| **Репозиторий** | [paps-museum-ticketing](https://github.com/Andrewrd364/paps-museum-ticketing) |
 | **Ссылка на ЛР №1** | [LAB_1_REPORT.md](../../Lab%20Work%20%E2%84%961/docs/LAB_1_REPORT.md) |
 | **Инструмент диаграмм** | C4-PlantUML (PlantUML и C4-PlantUML) |
 
