@@ -1,0 +1,53 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+skinparam defaultFontName "Arial"
+
+title C4-L3. Компоненты контейнера API
+
+Container_Boundary(api, "API") {
+  Component(catalogController, "CatalogController", "NestJS Controller", "Афиша, сеансы и аудиогид (FR-01, FR-11)")
+  Component(orderController, "OrderController", "NestJS Controller", "Заказы, оплата и вебхуки (FR-02, FR-05, FR-08)")
+  Component(adminController, "AdminController", "NestJS Controller", "События, квоты и отчёты (FR-09, FR-12)")
+  Component(catalogService, "CatalogService", "TypeScript", "Каталог, сеансы и аудиогид (FR-01, FR-09, FR-11)")
+  Component(orderService, "OrderApplicationService", "TypeScript", "Оркестрация заказа (FR-02, FR-03, FR-05, FR-06, FR-08)")
+  Component(pricingService, "PricingService", "TypeScript", "Скидки, льготы и абонементы (FR-04)")
+  Component(availabilityService, "AvailabilityService", "TypeScript", "Резервирование квоты (FR-03)")
+  Component(ticketService, "TicketService", "TypeScript", "QR-билеты и валидация (FR-06, FR-07)")
+  Component(paymentAdapter, "PaymentAdapter", "HTTP Client", "Платёжный провайдер (FR-05)")
+  Component(notificationPublisher, "NotificationPublisher", "BullMQ Producer", "События уведомлений (FR-10)")
+  Component(reportService, "ReportService", "TypeScript", "Отчёты по продажам (FR-12)")
+  Component(repository, "TicketingRepository", "TypeORM", "Доступ к PostgreSQL")
+}
+
+ContainerDb_Ext(db, "PostgreSQL", "PostgreSQL 16", "Заказы, билеты, события и платежи")
+ContainerDb_Ext(redis, "Redis", "Redis 7", "Кэш афиши и доступности сеансов")
+ContainerDb_Ext(s3, "Object Storage", "S3-compatible", "Аудио и изображения")
+ContainerQueue_Ext(queue, "Event Queue", "Redis 7 + BullMQ", "События для worker")
+System_Ext(payment, "Платёжный провайдер", "Онлайн-платежи")
+System_Ext(access, "Турникеты и СКУД", "Проверка QR и события проходов")
+
+Rel(catalogController, catalogService, "Вызывает", "in-process")
+Rel(orderController, orderService, "Вызывает", "in-process")
+Rel(adminController, catalogService, "Управляет событиями", "in-process")
+Rel(adminController, reportService, "Запрашивает отчёт", "in-process")
+Rel(catalogService, repository, "Читает каталог", "in-process")
+Rel(catalogService, s3, "Читает метаданные аудио", "HTTPS/S3")
+Rel(orderService, availabilityService, "Проверяет и резервирует квоту", "in-process")
+Rel(orderService, pricingService, "Рассчитывает стоимость", "in-process")
+Rel(orderService, paymentAdapter, "Инициирует оплату", "in-process")
+Rel(orderService, ticketService, "Выпускает билет", "in-process")
+Rel(orderService, repository, "Сохраняет заказ", "in-process")
+Rel(orderService, notificationPublisher, "Публикует событие", "BullMQ")
+Rel(ticketService, repository, "Сохраняет билет", "in-process")
+Rel(access, ticketService, "Запрашивает валидацию QR и передаёт проходы", "HTTPS/REST")
+Rel(reportService, repository, "Агрегирует данные", "in-process")
+Rel(paymentAdapter, payment, "Инициирует платёж", "HTTPS/REST")
+Rel(payment, orderController, "Присылает вебхук", "HTTPS/webhooks")
+Rel(repository, db, "Читает и пишет", "SQL/TCP")
+Rel(availabilityService, repository, "Резервирует и освобождает квоту", "in-process")
+Rel(catalogService, redis, "Читает кэш афиши и доступности", "RESP")
+Rel(notificationPublisher, queue, "Публикует событие", "BullMQ/Redis")
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+@enduml

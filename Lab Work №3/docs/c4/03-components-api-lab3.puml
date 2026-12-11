@@ -1,0 +1,45 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+skinparam defaultFontName "Arial"
+
+AddElementTag("Code", $bgColor="#FFE082", $fontColor="#000000", $borderColor="#F57F17", $legendText="Компонент с кодом ЛР №3")
+
+title C4-L3. Компоненты API для UC-02 (код ЛР №3)
+
+Container_Boundary(api, "API") {
+  Component(orderController, "OrderController", "NestJS Controller", "POST /orders и POST /payments/webhook (FR-02, FR-05)", $tags="Code")
+  Component(createOrder, "CreateOrderUseCase", "TypeScript", "Оркестрация оформления заказа (FR-02–FR-05)", $tags="Code")
+  Component(confirmPayment, "ConfirmPaymentUseCase", "TypeScript", "Вебхук, выпуск билета и уведомление (FR-05, FR-06, FR-10)", $tags="Code")
+  Component(availability, "AvailabilityService", "TypeScript", "Резервирование и освобождение квоты (FR-03)", $tags="Code")
+  Component(pricing, "PricingService", "TypeScript", "Расчёт стоимости и скидок (FR-04)", $tags="Code")
+  Component(paymentAdapter, "PaymentAdapter", "HTTP Client", "Инициация оплаты (FR-05)", $tags="Code")
+  Component(ticketService, "TicketService", "TypeScript", "Выпуск QR-билета (FR-06)", $tags="Code")
+  Component(notificationPublisher, "NotificationPublisher", "Event Publisher", "Публикация TicketIssued (FR-10)", $tags="Code")
+  Component(repository, "TicketingRepository", "TypeScript", "Порты Order/Quota/Ticket репозиториев", $tags="Code")
+}
+
+Container_Ext(web, "Visitor PWA", "React + TypeScript", "Клиент оформления заказа")
+ContainerDb_Ext(db, "PostgreSQL", "PostgreSQL 16", "Заказы, билеты и квоты")
+System_Ext(payment, "Платёжный провайдер", "Онлайн-платежи")
+ContainerQueue_Ext(queue, "Event Queue", "Redis 7 + BullMQ", "События уведомлений")
+
+Rel(web, orderController, "POST /orders", "HTTPS/REST")
+Rel(orderController, createOrder, "POST /orders", "in-process")
+Rel(orderController, confirmPayment, "POST /payments/webhook", "in-process")
+Rel(createOrder, pricing, "calculate(items, discount)", "in-process")
+Rel(createOrder, availability, "reserve(sessionId, quantity)", "in-process")
+Rel(createOrder, repository, "save(order)", "in-process")
+Rel(createOrder, paymentAdapter, "initiate(order, returnUrl)", "in-process")
+Rel(confirmPayment, availability, "release(sessionId, quantity)", "in-process")
+Rel(confirmPayment, ticketService, "issue(order, item)", "in-process")
+Rel(confirmPayment, repository, "findByPaymentId / save", "in-process")
+Rel(confirmPayment, notificationPublisher, "publish(TicketIssued)", "in-process")
+Rel(availability, repository, "reserve/release quota", "in-process")
+Rel(paymentAdapter, payment, "initiate payment", "HTTPS/REST")
+Rel(payment, orderController, "payment webhook", "HTTPS")
+Rel(repository, db, "SQL", "SQL/TCP")
+Rel(notificationPublisher, queue, "publish event", "BullMQ/Redis")
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+@enduml
