@@ -1,0 +1,120 @@
+@startuml
+autonumber
+skinparam defaultFontName "Arial"
+skinparam maxMessageSize 220
+title UC-02 [FR-02]. Оформление заказа и подтверждение оплаты
+
+participant "Visitor PWA" as PWA
+participant "OrderController" as OC
+participant "CreateOrderUseCase" as CO
+participant "PricingService" as PS
+participant "AvailabilityService" as AS
+participant "TicketingRepository" as TR
+database "PostgreSQL" as DB
+participant "PaymentAdapter" as PA
+participant "Payment Provider" as PP
+participant "ConfirmPaymentUseCase" as CP
+participant "TicketService" as TS
+participant "NotificationPublisher" as NP
+queue "Event Queue" as EQ
+
+group Оформление заказа
+  PWA -> OC : POST /orders (visitorId, email, sessionId, items, discountCode, returnUrl)
+  OC -> CO : execute(command)
+  CO -> PS : calculate(items, discountPolicy)
+  PS --> CO : PriceBreakdown
+  CO -> AS : reserve(sessionId, totalQuantity)
+  AS -> TR : reserve(sessionId, quantity)
+  TR -> DB : execute(reserveSessionSql, {sessionId, quantity})
+  note right of DB
+    UPDATE session SET reserved = reserved + :quantity
+    WHERE id = :sessionId AND reserved + :quantity <= capacity
+  end note
+  DB --> TR : affectedRows
+  alt Квота недоступна
+    TR --> AS : false
+    AS --> CO : SoldOutError
+    CO --> OC : SoldOutError
+    OC --> PWA : 409 SOLD_OUT
+  else Квота доступна
+    TR --> AS : true
+    AS --> CO : void
+    CO -> PA : initiate(order, returnUrl)
+    PA -> PP : POST /payments (orderId, amount, returnUrl)
+    alt Не удалось создать платёж
+      PP --> PA : ошибка
+      PA --> CO : ошибка создания платежа
+      CO -> AS : release(sessionId, totalQuantity)
+      AS -> TR : release(sessionId, quantity)
+      TR -> DB : execute(releaseSessionSql, {sessionId, quantity})
+      DB --> TR : affectedRows
+      TR --> AS : void
+      AS --> CO : void
+      CO --> OC : ошибка создания платежа
+      OC --> PWA : 500 INTERNAL_ERROR
+    else Платёж создан
+      PP --> PA : paymentId, paymentUrl
+      PA --> CO : PaymentIntent
+      CO -> TR : save(order.withPaymentId(paymentId))
+      TR -> DB : execute(insertOrderSql, {order, paymentId})
+      DB --> TR : orderId
+      TR --> CO : void
+      CO --> OC : CreatedOrder
+      OC --> PWA : 201 (orderId, paymentId, paymentUrl, total)
+    end
+  end
+end
+
+group Подтверждение оплаты
+  PP -> OC : POST /payments/webhook (paymentId, status)
+  OC -> CP : execute(command)
+  CP -> TR : findByPaymentId(paymentId)
+  TR -> DB : query(selectOrderSql, {paymentId})
+  DB --> TR : order или null
+  TR --> CP : order или null
+  alt Заказ не найден
+    CP --> OC : InvalidOrderError
+    OC --> PP : 400 INVALID_ORDER
+  else Заказ оплачен
+    CP -> TR : findByOrderId(orderId)
+    TR -> DB : query(selectTicketsSql, {orderId})
+    DB --> TR : tickets
+    TR --> CP : tickets
+    CP --> OC : PaymentConfirmation (PAID, ticketIds)
+    OC --> PP : 200 OK
+  else Заказ уже отклонён
+    CP --> OC : PaymentConfirmation (PAYMENT_FAILED)
+    OC --> PP : 200 OK
+  else Ожидающий заказ, оплата отклонена
+    CP -> AS : release(sessionId, totalQuantity)
+    AS -> TR : release(sessionId, quantity)
+    TR -> DB : execute(releaseSessionSql, {sessionId, quantity})
+    DB --> TR : affectedRows
+    TR --> AS : void
+    AS --> CP : void
+    CP -> TR : save(order.markFailed())
+    TR -> DB : execute(updateOrderSql, {orderId, status: PAYMENT_FAILED})
+    DB --> TR : affectedRows
+    TR --> CP : void
+    CP --> OC : PaymentConfirmation (PAYMENT_FAILED)
+    OC --> PP : 200 OK
+  else Ожидающий заказ, оплата успешна
+    CP -> TS : issue(order, item)
+    TS --> CP : Ticket[] (qrPayload, signature)
+    CP -> TR : saveMany(tickets)
+    TR -> DB : execute(insertTicketsSql, {tickets})
+    DB --> TR : ticketIds
+    TR --> CP : void
+    CP -> TR : save(order.markPaid(paymentId))
+    TR -> DB : execute(updateOrderSql, {orderId, status: PAID})
+    DB --> TR : affectedRows
+    TR --> CP : void
+    CP -> NP : publish(TicketIssued (orderId, ticketIds, email))
+    NP -> EQ : enqueue(event)
+    EQ --> NP : ack
+    NP --> CP : void
+    CP --> OC : PaymentConfirmation (PAID, ticketIds)
+    OC --> PP : 200 OK
+  end
+end
+@enduml
